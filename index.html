@@ -1,0 +1,215 @@
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>鳥 لعبة تخطي الحواجز</title>
+  <style>
+    body {
+      margin: 0;
+      background: #87CEEB;
+      text-align:center;
+      family: Arial, sans-serif;
+    }
+    canvas {
+      background: #87CEEB;
+      display: block;
+      margin: 10px auto;
+      border: 3px solid #000;
+      touch-action: manipulation;
+    }
+    h1 { margin: 10px 0 4px; }
+    p { margin: 0 0 10px; }
+  </style>
+</head>
+<body>
+  <h1>🐦 لعبة تخطي الحواجز</h1>
+  <p>اضغط المسافة أو انقر/المس الشاشة للقفز!</p>
+  <canvas id="gameCanvas" width="400" height="500"></canvas>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const STORAGE_KEY = 'bird_game_high_score_v1';
+
+    const bird = {
+      x: 85,
+      y: 200,
+      radius: 15,
+      velocity: 0,
+      gravity: 0.42,
+      lift: -6.8
+    };
+
+    let score = 0;
+    let highScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
+    let isNewBest = false;
+    let gameOver = false;
+    let frame = 0;
+    let lastTime = performance.now();
+
+    const SHIELD_DURATION = 12; // ثواني
+    let shieldTimeLeft = 0;
+    let cloudThreshold = 7;
+    let pipesSinceLastCloud = 0;
+    let rainbowCloud = null; // { x, y, radius, phase }
+
+    const bgClouds = [
+      { x: 60,  y: 75,  scale: 0.9,  speed: 0.25 },
+      { x: 230, y: 125, scale: 1.15, speed: 0.18 },
+      { x: 370, y: 65, scale: 0.75, speed: 0.3 }
+    ];
+
+    let airPuffs = [];
+
+    let pipes = [];
+    const pipeWidth = 54;
+    const gap = 165;
+    const pipeSpeed = 1.6;
+
+    function spawnAirPuff() {
+      for (let i = 0; i < 6; i++) {
+        airPuffs.push({
+          x: bird.x - 8 + (Math.random() * 18 - 9),
+          y: bird.y + bird.radius + 2 + (Math.random() * 6),
+          vx: (Math.random() - 0.5) * 1.6 - 0.4,
+          vy: 1.2 + Math.random() * 1.8,
+          r: 4 + Math.random() * 4,
+          alpha: 0.75,
+          isBlue: Math.random() > 0.55
+        });
+      }
+    }
+
+    function createPipe() {
+      const top = Math.random() * 185 + 30;
+      const pipe = { x: canvas.width, top, passed: false };
+
+      if (shieldTimeLeft <= 0 && !rainbowCloud && pipesSinceLastCloud >= cloudThreshold) {
+        rainbowCloud = {
+          x: pipe.x + pipeWidth / 2,
+          y: top + gap / 2,
+          radius: 20,
+          phase: 0
+        };
+        pipesSinceLastCloud = 0;
+      }
+
+      return pipe;
+    }
+
+    function resetGame() {
+      bird.y = 200;
+      bird.velocity = 0;
+      score = 0;
+      isNewBest = false;
+      gameOver = false;
+      frame = 0;
+      shieldTimeLeft = 0;
+      cloudThreshold = 7;
+      pipesSinceLastCloud = 0;
+      rainbowCloud = null;
+      airPuffs = [];
+      pipes = [createPipe()];
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    }
+
+    function jump() {
+      if (!gameOver) {
+        bird.velocity = bird.lift;
+        spawnAirPuff();
+      } else {
+        resetGame();
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        jump();
+      }
+    });
+    canvas.addEventListener('pointerdown', jump);
+
+    function drawCloudShape(cx, cy, scale, fillStyle, strokeStyle) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.beginPath();
+      ctx.arc(-18, 4, 14, 0, Math.PI * 2);
+      ctx.arc(-4, -6, 18, 0, Math.PI * 2);
+      ctx.arc(14, -2, 15, 0, Math.PI * 2);
+      ctx.arc(24, 6, 11, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+      if (strokeStyle) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = strokeStyle;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawBackgroundClouds() {
+      bgClouds.forEach(c => {
+        drawCloudShape(c.x, c.y, c.scale, 'rgba(255,255,255,0.85)');
+      });
+    }
+
+    function drawAirPuffs() {
+      airPuffs.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = p.isBlue ? '#D0EBFF' : '#FFFFFF';
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawSinglePipe(x, y, w, h, isTop) {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, '#2b8a3e');
+      g.addColorStop(0.3, '#51cf66');
+      g.addColorStop(0.7, '#2f9e44');
+      g.addColorStop(1, '#1b4332');
+
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#143624';
+      ctx.strokeRect(x, y, w, h);
+
+      const capH = 22;
+      const capW = w + 10;
+      const capX = x - 5;
+      const capY = isTop ? y + h - capH : y;
+
+      ctx.fillStyle = g;
+      ctx.fillRect(capX, capY, capW, capH);
+      ctx.strokeRect(capX, capY, capW, capH);
+    }
+
+    function drawPipes() {
+      pipes.forEach(pipe => {
+        drawSinglePipe(pipe.x, 0, pipeWidth, pipe.top, true);
+        const bottomY = pipe.top + gap;
+        drawSinglePipe(pipe.x, bottomY, pipeWidth, canvas.height - bottomY, false);
+      });
+    }
+
+    function drawRainbowCloud() {
+      if (!rainbowCloud) return;
+      const hue = (frame * 6) % 360;
+      const bobY = rainbowCloud.y + Math.sin(frame * 0.12) * 5;
+
+      ctx.save();
+      ctx.shadowColor = 'hsl(' + hue + ', 100%, 60%)';
+      ctx.shadowBlur = 18;
+      drawCloudShape(
+        rainbowCloud.x,
+        bobY,
+        1.1,
+        'hsl(' + hue + ', 95%, 72%)',
